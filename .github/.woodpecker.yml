@@ -1,0 +1,28 @@
+# Woodpecker CI pipeline: Ubuntu 24.04 amd64 + QEMU/noVNC web console
+# Ожидаемый checkout содержит app.py и index.html рядом с этим файлом.
+platform: linux/amd64
+
+when:
+  event: [push, manual]
+
+steps:
+  qemu-web-console:
+    image: ubuntu:24.04
+    ports:
+      - 8000
+      - 6080
+    environment:
+      DEBIAN_FRONTEND: noninteractive
+      QEMU_WORKDIR: /var/lib/qemu-web
+      PORT: 8000
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends ca-certificates python3 qemu-system qemu-system-x86 qemu-system-arm qemu-system-ppc qemu-system-misc qemu-utils pulseaudio novnc websockify
+      - mkdir -p /var/lib/qemu-web/{uploads,disks,share}
+      - cp app.py index.html /var/lib/qemu-web/
+      - chmod 0755 /var/lib/qemu-web/app.py
+      # PulseAudio нужен QEMU как backend; звук доступен внутри контейнера/через выбранный PA server.
+      - pulseaudio --system --daemonize=yes --exit-idle-time=-1 --disallow-exit || pulseaudio --start --exit-idle-time=-1 || true
+      # noVNC проксирует VNC QEMU :5900 в браузерный WebSocket :6080.
+      - websockify --web=/usr/share/novnc/ 0.0.0.0:6080 127.0.0.1:5900 > /var/lib/qemu-web/novnc.log 2>&1 &
+      - exec python3 /var/lib/qemu-web/app.py
